@@ -83,7 +83,7 @@
         </button>
         <div class="sidebar-focus-ring">
           <svg viewBox="0 0 80 80">
-            <circle cx="40" cy="40" r="34" fill="none" stroke="#3A3A4A" stroke-width="6"/>
+            <circle class="side-ring-bg" cx="40" cy="40" r="34" fill="none" stroke="#3A3A4A" stroke-width="6"/>
             <circle class="side-ring-fill" cx="40" cy="40" r="34" fill="none" stroke="#FF2E7E"
               stroke-width="6" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="213.6"
               transform="rotate(-90 40 40)"/>
@@ -637,7 +637,7 @@
               <div class="setting-row">
                 <div class="setting-info">
                   <span class="setting-label">🎨 背景色调强度</span>
-                  <span class="setting-desc">让主色渗进背景和菜单，调到 0 就是纯黑白</span>
+                  <span class="setting-desc">让主色渗进背景和菜单，调到 0 就是纯黑白；用「自定义」皮肤时上限更高</span>
                 </div>
                 <div class="tint-control">
                   <input type="range" id="setting-tint" min="0" max="20" step="1" value="7">
@@ -1059,7 +1059,7 @@
           </button>
         </div>
         <div class="modal-body">
-          <p class="setting-desc" style="margin:0 0 16px;">选两个颜色就好，按钮文字的深浅会自动配对，保证看得清。</p>
+          <p class="setting-desc" style="margin:0 0 16px;">选两个颜色就好，按钮文字的深浅会自动配对，保证看得清。拖动取色器时整个界面会实时跟着变。</p>
           <div class="custom-color-row">
             <label for="custom-primary">主色调</label>
             <input type="color" id="custom-primary" value="#FF2E7E">
@@ -1071,6 +1071,15 @@
             <code id="custom-accent-hex">#FF8FAB</code>
           </div>
           <div class="custom-color-row">
+            <label>着色范围</label>
+            <div class="mode-switch" id="custom-scope-picks">
+              <button type="button" data-scope="controls">仅控件</button>
+              <button type="button" data-scope="balanced">均衡</button>
+              <button type="button" data-scope="full">沉浸</button>
+            </div>
+          </div>
+          <p class="setting-desc custom-scope-desc" id="custom-scope-desc">按钮 + 侧栏、卡片描边、分类标签、日历都跟着变色（推荐）</p>
+          <div class="custom-color-row">
             <label>底色模式</label>
             <div class="mode-switch" id="custom-mode-picks">
               <button type="button" data-mode="light">☀ 浅色</button>
@@ -1080,8 +1089,8 @@
           <div class="custom-color-row">
             <label for="custom-tint">背景色调</label>
             <div class="tint-control">
-              <input type="range" id="custom-tint" min="0" max="20" step="1" value="7">
-              <code id="custom-tint-value">7%</code>
+              <input type="range" id="custom-tint" min="0" max="38" step="1" value="18">
+              <code id="custom-tint-value">18%</code>
             </div>
           </div>
           <div class="custom-preview" id="custom-preview"><span>按钮预览</span><i class="cp-dot"></i></div>

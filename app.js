@@ -2783,10 +2783,27 @@
     }
   };
 
-  /* ---- 自定义配色：只覆盖主色/强调色，其余层次自动派生 ---- */
-  const CUSTOM_VARS = ['--primary', '--primary-light', '--primary-dark', '--on-primary',
-    '--on-primary-soft', '--primary-glow', '--primary-pale', '--accent', '--accent-pale'];
+  /* ---- 自定义配色：从两个颜色派生整套界面色 ---- */
+  const TAG_KEYS = ['工作', '学习', '生活', '健康', '其他', '设计', '绘制'];
+  const CUSTOM_BASE_VARS = ['--primary', '--primary-light', '--primary-dark', '--on-primary',
+    '--on-primary-soft', '--primary-glow', '--primary-pale', '--accent', '--accent-pale',
+    '--on-accent', '--primary-rgb', '--accent-rgb'];
+  const TAG_VARS = TAG_KEYS.flatMap(k => ['--tag-bg-' + k, '--tag-fg-' + k]);
+  const SEMANTIC_VARS = ['--success', '--success-pale', '--warning', '--warning-pale',
+    '--danger', '--danger-pale'];
+  const CUSTOM_VARS = CUSTOM_BASE_VARS.concat(TAG_VARS, SEMANTIC_VARS);
   const DEFAULT_CUSTOM = { primary: '#FF2E7E', accent: '#FF8FAB' };
+
+  /* 着色范围：决定自定义颜色覆盖到多少界面 */
+  const CUSTOM_SCOPES = {
+    controls: { name: '仅控件', desc: '只有按钮、开关等控件用你的颜色，背景保持原样' },
+    balanced: { name: '均衡', desc: '按钮 + 侧栏、卡片描边、分类标签、日历都跟着变色（推荐）' },
+    full: { name: '沉浸', desc: '连背景、语义色、图表都染上你的颜色，整体感最强' }
+  };
+  function getCustomScope() {
+    const v = localStorage.getItem('focusnow_custom_scope');
+    return CUSTOM_SCOPES[v] ? v : 'balanced';
+  }
 
   function hexToRgb(hex) {
     const h = String(hex || '').replace('#', '');
@@ -2807,6 +2824,38 @@
     const c = hexToRgb(hex);
     return c ? `rgba(${c.r},${c.g},${c.b},${alpha})` : hex;
   }
+  function hexToHsl(hex) {
+    const c = hexToRgb(hex);
+    if (!c) return null;
+    const r = c.r / 255, g = c.g / 255, b = c.b / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return { h: h * 360, s: s * 100, l: l * 100 };
+  }
+  function hslHex(h, s, l) {
+    h = (((h % 360) + 360) % 360) / 360;
+    s = Math.max(0, Math.min(100, s)) / 100;
+    l = Math.max(0, Math.min(100, l)) / 100;
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const f = t => {
+      t = (t + 1) % 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    return rgbHex(f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255);
+  }
   function relativeLum(hex) {
     const c = hexToRgb(hex);
     if (!c) return 0;
@@ -2822,10 +2871,49 @@
       };
     } catch (e) { return Object.assign({}, DEFAULT_CUSTOM); }
   }
-  function applyCustomColors(c) {
+
+  /* 分类标签：围绕主色色相展开，保证 7 类彼此可分辨，但整体跟着自定义颜色走 */
+  const TAG_HUE_OFFSETS = {
+    '工作': 0, '学习': 210, '生活': 140, '健康': 75, '其他': 280, '设计': 40, '绘制': 190
+  };
+  function deriveTagVars(root, p, a, dark) {
+    const ph = hexToHsl(p) || { h: 330, s: 80, l: 55 };
+    const ah = hexToHsl(a) || { h: 340, s: 80, l: 70 };
+    const sat = Math.max(46, Math.min(88, ph.s));
+    const satA = Math.max(46, Math.min(88, ah.s));
+    TAG_KEYS.forEach(k => {
+      // 「学习」用强调色，其余围绕主色色相旋转
+      const useAccent = k === '学习';
+      const hue = useAccent ? ah.h : ph.h + (TAG_HUE_OFFSETS[k] || 0);
+      const s = useAccent ? satA : sat;
+      const base = hslHex(hue, s, 55);
+      if (dark) {
+        root.style.setProperty('--tag-bg-' + k, hexRgba(base, 0.2));
+        root.style.setProperty('--tag-fg-' + k, hslHex(hue, Math.min(92, s + 10), 80));
+      } else {
+        root.style.setProperty('--tag-bg-' + k, mixHex(base, '#ffffff', 0.82));
+        root.style.setProperty('--tag-fg-' + k, hslHex(hue, Math.max(45, s - 10), 24));
+      }
+    });
+  }
+
+  /* 语义色：保留「绿=完成 / 橙=提醒 / 红=危险」的含义，只往主色靠拢一点，整体更统一 */
+  function deriveSemanticVars(root, p) {
+    const map = { success: '#3DDC91', warning: '#F0A830', danger: '#FF6B7A' };
+    Object.keys(map).forEach(k => {
+      const mixed = mixHex(map[k], p, 0.22);
+      root.style.setProperty('--' + k, mixed);
+      root.style.setProperty('--' + k + '-pale', hexRgba(mixed, 0.14));
+    });
+  }
+
+  function applyCustomColors(c, scope) {
     const root = document.documentElement;
     const p = c.primary, a = c.accent;
+    const sc = scope || getCustomScope();
+    const dark = effectiveMode() === 'dark';
     const darkText = relativeLum(p) > 0.45;
+    const pr = hexToRgb(p), ar = hexToRgb(a);
     root.style.setProperty('--primary', p);
     root.style.setProperty('--primary-light', mixHex(p, '#ffffff', 0.22));
     root.style.setProperty('--primary-dark', mixHex(p, '#000000', 0.18));
@@ -2835,9 +2923,25 @@
     root.style.setProperty('--primary-pale', hexRgba(p, 0.13));
     root.style.setProperty('--accent', a);
     root.style.setProperty('--accent-pale', hexRgba(a, 0.13));
+    root.style.setProperty('--on-accent', relativeLum(a) > 0.45 ? '#1A1A1A' : '#FFFFFF');
+    if (pr) root.style.setProperty('--primary-rgb', pr.r + ',' + pr.g + ',' + pr.b);
+    if (ar) root.style.setProperty('--accent-rgb', ar.r + ',' + ar.g + ',' + ar.b);
+
+    // 标签与语义色按范围决定是否跟随
+    if (sc === 'controls') {
+      TAG_VARS.concat(SEMANTIC_VARS).forEach(v => root.style.removeProperty(v));
+    } else {
+      deriveTagVars(root, p, a, dark);
+      if (sc === 'full') deriveSemanticVars(root, p);
+      else SEMANTIC_VARS.forEach(v => root.style.removeProperty(v));
+    }
+    root.setAttribute('data-custom', '1');
+    root.setAttribute('data-custom-scope', sc);
   }
   function clearCustomColors() {
     CUSTOM_VARS.forEach(v => document.documentElement.style.removeProperty(v));
+    document.documentElement.removeAttribute('data-custom');
+    document.documentElement.removeAttribute('data-custom-scope');
   }
 
   /* ---- 明暗模式：与皮肤主色解耦，单独控制底色 ---- */
@@ -2857,11 +2961,17 @@
     if (sel) sel.value = getColorMode();
     const eff = effectiveMode();
     $$('#custom-mode-picks button').forEach(b => b.classList.toggle('active', b.dataset.mode === eff));
+    const sc = getCustomScope();
+    $$('#custom-scope-picks button').forEach(b => b.classList.toggle('active', b.dataset.scope === sc));
+    const desc = $('#custom-scope-desc');
+    if (desc && CUSTOM_SCOPES[sc]) desc.textContent = CUSTOM_SCOPES[sc].desc;
   }
   function applyColorMode(mode, persist) {
     const v = (mode === 'light' || mode === 'dark') ? mode : 'auto';
     if (persist !== false) localStorage.setItem('focusnow_mode', v);
     document.documentElement.setAttribute('data-mode', effectiveMode());
+    // 明暗变化会影响标签/语义色的派生结果，自定义主题需要重新算一遍
+    if (getTheme() === 'custom') applyCustomColors(loadCustomColors());
     syncModeUI();
   }
   function toggleColorMode() {
@@ -2870,21 +2980,29 @@
     showToast(next === 'dark' ? '已切到深色模式 🌙' : '已切到浅色模式 ☀', 'success');
   }
 
+  /* 背景色调：自定义主题单独一套（默认更浓、上限更高），其余皮肤沿用原来的 0-20% */
+  const TINT_MAX = 20;
+  const TINT_MAX_CUSTOM = 38;
+  function tintKey() { return getTheme() === 'custom' ? 'focusnow_tint_custom' : 'focusnow_tint'; }
+  function tintMax() { return getTheme() === 'custom' ? TINT_MAX_CUSTOM : TINT_MAX; }
   function getTint() {
-    const v = parseInt(localStorage.getItem('focusnow_tint'), 10);
-    return isFinite(v) ? Math.max(0, Math.min(20, v)) : 7;
+    const raw = localStorage.getItem(tintKey());
+    const def = getTheme() === 'custom' ? 18 : 7;
+    if (raw === null || raw === '') return def;
+    const v = parseInt(raw, 10);
+    return isFinite(v) ? Math.max(0, Math.min(tintMax(), v)) : def;
   }
   function applyTint(v) {
-    const n = Math.max(0, Math.min(20, Number(v) || 0));
-    localStorage.setItem('focusnow_tint', String(n));
+    const n = Math.max(0, Math.min(tintMax(), Number(v) || 0));
+    localStorage.setItem(tintKey(), String(n));
     const root = document.documentElement;
     root.style.setProperty('--tint-faint', Math.round(n / 3) + '%');
     root.style.setProperty('--tint-soft', Math.round(n * 0.6) + '%');
     root.style.setProperty('--tint', n + '%');
-    root.style.setProperty('--tint-strong', Math.min(40, Math.round(n * 1.8)) + '%');
+    root.style.setProperty('--tint-strong', Math.min(55, Math.round(n * 1.8)) + '%');
     const a = $('#setting-tint'), b = $('#custom-tint');
-    if (a) a.value = n;
-    if (b) b.value = n;
+    if (a) { a.max = String(tintMax()); a.value = n; }
+    if (b) { b.max = String(tintMax()); b.value = n; }
     const la = $('#tint-value'), lb = $('#custom-tint-value');
     if (la) la.textContent = n + '%';
     if (lb) lb.textContent = n + '%';
@@ -2902,7 +3020,12 @@
       clearCustomColors();
     }
     applyColorMode(getColorMode(), false);
+    applyTint(getTint());
     renderThemeSelector();
+    // 悬浮专注钟是独立窗口，主题色变了要主动推一次
+    if (typeof broadcastFloatState === 'function') {
+      try { broadcastFloatState(); } catch (e) { /* ignore */ }
+    }
   }
 
   function getTheme() {
@@ -2943,10 +3066,14 @@
     const p = $('#custom-primary'), a = $('#custom-accent');
     if (p) p.value = c.primary;
     if (a) a.value = c.accent;
+    customPreviewDirty = false;
+    syncModeUI();
     previewCustomColors();
     openModal('modal-custom-theme');
   }
 
+  /* 实时预览：拖动取色器时整个界面立刻跟着变，不等点「应用配色」 */
+  let customPreviewDirty = false;
   function previewCustomColors() {
     const p = $('#custom-primary'), a = $('#custom-accent');
     const pv = (p && p.value) || DEFAULT_CUSTOM.primary;
@@ -2961,6 +3088,16 @@
     const hp = $('#custom-primary-hex'), ha = $('#custom-accent-hex');
     if (hp) hp.textContent = pv.toUpperCase();
     if (ha) ha.textContent = av.toUpperCase();
+    if (hexToRgb(pv) && hexToRgb(av)) {
+      customPreviewDirty = true;
+      applyCustomColors({ primary: pv, accent: av });
+    }
+  }
+  /* 没点「应用」就关掉弹窗：把界面恢复到已保存的配色 */
+  function revertCustomPreview() {
+    if (!customPreviewDirty) return;
+    customPreviewDirty = false;
+    applyTheme(getTheme());
   }
 
   function initCustomThemeUI() {
@@ -2970,9 +3107,20 @@
     // 底色切换即时生效，让用户直接看到白天/黑夜的整体差别
     $$('#custom-mode-picks button').forEach(b => b.addEventListener('click', () => {
       applyColorMode(b.dataset.mode);
+      customPreviewDirty = true;
+    }));
+    // 着色范围：决定自定义颜色覆盖到多少界面
+    $$('#custom-scope-picks button').forEach(b => b.addEventListener('click', () => {
+      localStorage.setItem('focusnow_custom_scope', b.dataset.scope);
+      customPreviewDirty = true;
+      applyCustomColors({
+        primary: (p && p.value) || DEFAULT_CUSTOM.primary,
+        accent: (a && a.value) || DEFAULT_CUSTOM.accent
+      });
+      syncModeUI();
     }));
     const customTint = $('#custom-tint');
-    if (customTint) customTint.addEventListener('input', () => applyTint(customTint.value));
+    if (customTint) customTint.addEventListener('input', () => { customPreviewDirty = true; applyTint(customTint.value); });
     const apply = $('#btn-custom-theme-apply');
     if (apply) apply.addEventListener('click', () => {
       const colors = {
@@ -2980,6 +3128,7 @@
         accent: (a && a.value) || DEFAULT_CUSTOM.accent
       };
       localStorage.setItem('focusnow_custom_colors', JSON.stringify(colors));
+      customPreviewDirty = false;
       applyTheme('custom');
       closeModal('modal-custom-theme');
       showToast('自定义配色已应用 🎨', 'success');
@@ -2987,10 +3136,24 @@
     const reset = $('#btn-custom-theme-reset');
     if (reset) reset.addEventListener('click', () => {
       localStorage.setItem('focusnow_custom_colors', JSON.stringify(DEFAULT_CUSTOM));
+      localStorage.removeItem('focusnow_custom_scope');
       if (p) p.value = DEFAULT_CUSTOM.primary;
       if (a) a.value = DEFAULT_CUSTOM.accent;
       previewCustomColors();
+      syncModeUI();
       showToast('已恢复默认颜色，点「应用配色」生效', 'info');
+    });
+    // 关闭弹窗（✕ / 点遮罩 / Esc）时撤销未应用的预览
+    const overlay = $('#modal-custom-theme');
+    if (overlay) {
+      overlay.addEventListener('click', e => { if (e.target === overlay) revertCustomPreview(); });
+      const closeBtn = overlay.querySelector('.modal-close');
+      if (closeBtn) closeBtn.addEventListener('click', revertCustomPreview);
+    }
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      const ov = $('#modal-custom-theme');
+      if (ov && ov.classList.contains('show')) revertCustomPreview();
     });
   }
 
@@ -3900,6 +4063,8 @@
   function buildFloatState() {
     const t = app.timer;
     const labels = { work: '专注中', shortBreak: '短休息', longBreak: '长休息', custom: '自定义', stopwatch: '秒表' };
+    let themeColor = '';
+    try { themeColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim(); } catch (e) { /* ignore */ }
     return {
       remaining: t.remaining,
       total: t.total,
@@ -3908,7 +4073,8 @@
       mode: t.mode,
       display: formatSecs(t.remaining),
       phaseText: t.running ? (labels[t.phase] || '进行中') : (t.remaining < t.total ? '已暂停' : '准备开始'),
-      label: (labels[t.phase] || '专注').slice(0, 2)
+      label: (labels[t.phase] || '专注').slice(0, 2),
+      themeColor: themeColor || '#FF2E7E'
     };
   }
 

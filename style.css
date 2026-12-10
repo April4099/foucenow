@@ -3341,3 +3341,95 @@ html[data-mode="dark"] {
 .tint-control { display: flex; align-items: center; gap: 10px; }
 .tint-control input[type=range] { width: 120px; accent-color: var(--primary); cursor: pointer; }
 .tint-control code { font-size: 0.74rem; color: var(--text-muted); min-width: 34px; text-align: right; }
+
+/* ========== v1.24 自定义配色：让选的颜色出现在更多地方 ========== */
+/* 侧栏进度环：SVG 里写死的颜色改为跟随主色 */
+.sidebar-focus-ring .side-ring-bg { stroke: var(--border-light); }
+.sidebar-focus-ring .side-ring-fill { stroke: var(--primary); }
+
+/* 写死的主色改为变量（版本徽章 / 下拉选项） */
+.sidebar-version.pending { background: var(--primary-pale); }
+.sidebar-version.pending .ver-dot { box-shadow: 0 0 0 3px var(--primary-glow); }
+[data-theme="pinkblack"] select option,
+[data-theme="midnight"] select option { background: var(--bg-elevated); color: var(--text); }
+
+.custom-scope-desc { margin: -4px 0 12px; font-size: 0.76rem; color: var(--text-muted); line-height: 1.5; }
+
+/* ---- 均衡 / 沉浸：界面层次跟着主色走（仅控件档不生效） ---- */
+html[data-custom]:not([data-custom-scope="controls"]) .sidebar {
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--primary) var(--tint-strong), var(--bg-sidebar)) 0%,
+    var(--bg-sidebar) 64%);
+  border-right-color: color-mix(in srgb, var(--primary) var(--tint-strong), var(--border));
+}
+html[data-custom]:not([data-custom-scope="controls"]) .sidebar-item.active,
+html[data-custom]:not([data-custom-scope="controls"]) .sidebar-settings-btn.active {
+  background: color-mix(in srgb, var(--primary) var(--tint-strong), transparent);
+}
+html[data-custom]:not([data-custom-scope="controls"]) .app-header {
+  border-bottom-color: color-mix(in srgb, var(--primary) var(--tint-strong), var(--border));
+}
+/* 所有卡片容器的描边都带一点主色 */
+html[data-custom]:not([data-custom-scope="controls"]) :is(
+  .card, .greeting-card, .focus-now-card, .daily-insight, .insight-timeline,
+  .journal-editor, .journal-list-wrap, .calendar-card, .timeline, .focus-goal-card,
+  .ach-wall, .settings-section, .cal-day-detail, .cal-month-stats, .growth-card,
+  .fstat-card, .motivation-card, .next-reminder, .notice-card, .section-block,
+  .month-stat-card, .peak-banner, .focus-summary, .focus-task-card, .intention-card,
+  .review-card, .recipe-card, .todo-item, .ach-item, .insight30, .week-narrative,
+  .daily-checkin, .phase-detail) {
+  border-color: color-mix(in srgb, var(--primary) var(--tint), var(--border));
+}
+html[data-custom]:not([data-custom-scope="controls"]) :is(
+  .card, .greeting-card, .focus-now-card, .daily-insight, .insight-timeline,
+  .journal-editor, .journal-list-wrap, .calendar-card, .timeline, .focus-goal-card,
+  .ach-wall, .settings-section, .cal-day-detail, .cal-month-stats, .growth-card,
+  .fstat-card, .motivation-card, .next-reminder, .notice-card, .section-block,
+  .month-stat-card, .peak-banner, .focus-summary, .focus-task-card, .intention-card,
+  .review-card, .recipe-card, .todo-item, .ach-item, .insight30, .week-narrative,
+  .daily-checkin, .phase-detail):hover {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border-light));
+}
+/* 区块标题前的主色小竖条：每个区块都能看到自己的颜色 */
+html[data-custom]:not([data-custom-scope="controls"]) :is(
+  .settings-section-header h3, .di-title, .cardhead h3)::before {
+  content: ''; display: inline-block; vertical-align: -2px;
+  width: 4px; height: 14px; margin-right: 8px; border-radius: 3px;
+  background: linear-gradient(180deg, var(--primary), var(--accent));
+}
+html[data-custom]:not([data-custom-scope="controls"]) ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--primary) 38%, var(--border-light));
+}
+html[data-custom]:not([data-custom-scope="controls"]) .cal-day.today {
+  background: color-mix(in srgb, var(--primary) var(--tint), var(--bg-soft));
+}
+html[data-custom]:not([data-custom-scope="controls"]) .chip,
+html[data-custom]:not([data-custom-scope="controls"]) .mini-stat {
+  border-color: color-mix(in srgb, var(--primary) var(--tint-strong), var(--border));
+}
+
+/* ---- 沉浸：背景与弹窗也染上主色 ---- */
+html[data-custom-scope="full"] body {
+  background:
+    radial-gradient(1100px 620px at 14% -12%,
+      color-mix(in srgb, var(--primary) var(--tint-strong), transparent), transparent 62%),
+    var(--bg);
+}
+html[data-custom-scope="full"] :is(
+  .card, .greeting-card, .focus-now-card, .daily-insight, .insight-timeline,
+  .journal-editor, .journal-list-wrap, .calendar-card, .timeline, .focus-goal-card,
+  .ach-wall, .settings-section, .cal-day-detail, .cal-month-stats, .growth-card,
+  .fstat-card, .motivation-card, .next-reminder, .notice-card, .section-block,
+  .month-stat-card, .focus-summary, .focus-task-card, .intention-card,
+  .review-card, .recipe-card, .insight30, .week-narrative, .daily-checkin, .phase-detail) {
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--primary) var(--tint-soft), var(--bg-card)) 0%,
+    var(--bg-card) 58%);
+}
+html[data-custom-scope="full"] .modal,
+html[data-custom-scope="full"] .cmd-panel {
+  border-top: 3px solid color-mix(in srgb, var(--primary) 70%, transparent);
+}
+html[data-custom-scope="full"] .btn-secondary {
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+}

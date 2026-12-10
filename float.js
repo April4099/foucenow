@@ -10,9 +10,17 @@
   ring.style.strokeDasharray = CIRC;
 
   const RING_COLOR = { work: '#FF2E7E', custom: '#FF2E7E', stopwatch: '#FF2E7E', shortBreak: '#3ECF8E', longBreak: '#4DA3FF' };
+  // 主窗口的当前主题色（自定义配色/皮肤都会推过来），专注阶段优先用它
+  let themeColor = '';
+
+  function phaseColor(phase) {
+    if (themeColor && (phase === 'work' || phase === 'custom' || phase === 'stopwatch')) return themeColor;
+    return RING_COLOR[phase] || themeColor || '#FF2E7E';
+  }
 
   function render(s) {
     if (!s) return;
+    if (s.themeColor) themeColor = s.themeColor;
     timeEl.textContent = s.display;
     phaseEl.textContent = s.phaseText;
 
@@ -22,14 +30,31 @@
     } else {
       ring.style.strokeDashoffset = CIRC; // 满环
     }
-    ring.style.stroke = RING_COLOR[s.phase] || '#FF2E7E';
+    const col = phaseColor(s.phase);
+    ring.style.stroke = col;
 
     icon.innerHTML = s.running
       ? '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'
       : '<polygon points="6 3 20 12 6 21 6 3"/>';
 
-    dot.style.background = s.running ? (RING_COLOR[s.phase] || '#FF2E7E') : 'rgba(255,255,255,0.3)';
-    dot.style.boxShadow = s.running ? '0 0 8px ' + (RING_COLOR[s.phase] || '#FF2E7E') : 'none';
+    dot.style.background = s.running ? col : 'rgba(255,255,255,0.3)';
+    dot.style.boxShadow = s.running ? '0 0 8px ' + col : 'none';
+    const play = document.getElementById('fl-toggle');
+    if (play) {
+      play.style.background = col;
+      play.style.boxShadow = '0 6px 18px ' + col + '73';
+      play.style.color = isLight(col) ? '#1A1A1A' : '#FFFFFF';
+    }
+  }
+
+  // 主题色很亮时，按钮上的图标要换成深色才看得清
+  function isLight(hex) {
+    const m = String(hex || '').replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(m)) return false;
+    const n = parseInt(m, 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) > 0.45;
   }
 
   if (api && api.onFloatState) api.onFloatState(render);
