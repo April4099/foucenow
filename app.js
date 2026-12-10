@@ -5047,7 +5047,11 @@
       });
       if (api.onUpdateError) api.onUpdateError(() => {
         downloadActive = false;
-        if (!manualCheck) return; // 启动时自动检查失败不打扰，只有主动检查才弹
+        if (!manualCheck) {
+          // 启动自动检查失败：不能完全静默，否则看起来像「没有更新 / 弹窗坏了」
+          showToast('检查更新失败，可稍后在设置里重试', 'warning');
+          return;
+        }
         clearManualCheck();
         renderModal({ mode: 'failed' });
       });
@@ -5065,11 +5069,21 @@
         }
       });
       // 补拉可能错过的事件（主进程已检查但渲染端尚未就绪）
-      if (api.pullUpdateEvent) {
-        api.pullUpdateEvent().then(ev => {
-          if (ev && ev.type) handleUpdateEvent(ev.type, ev.payload);
-        }).catch(() => {});
-      }
+      // 用队列接口一次拿全，并在启动后再补拉两次，避免「重启后弹窗调不起来」
+      const pullMissed = () => {
+        if (api.pullUpdateEvents) {
+          api.pullUpdateEvents().then(list => {
+            (list || []).forEach(ev => { if (ev && ev.type) handleUpdateEvent(ev.type, ev.payload); });
+          }).catch(() => {});
+        } else if (api.pullUpdateEvent) {
+          api.pullUpdateEvent().then(ev => {
+            if (ev && ev.type) handleUpdateEvent(ev.type, ev.payload);
+          }).catch(() => {});
+        }
+      };
+      pullMissed();
+      setTimeout(pullMissed, 2500);
+      setTimeout(pullMissed, 6000);
       // 启动时主动读取「当前版本 + 是否有上次下载完没装的更新」
       if (api.getUpdateState) {
         api.getUpdateState().then(st => {

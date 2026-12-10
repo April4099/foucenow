@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onUpdateAutoInstallFailed: (callback) => ipcRenderer.on('update-auto-install-failed', (event, data) => callback(data)),
   // 渲染端主动拉取可能错过的事件
   pullUpdateEvent: () => ipcRenderer.invoke('pull-update-event'),
+  pullUpdateEvents: () => ipcRenderer.invoke('pull-update-events'),
   // 渲染端触发下载 / 重启安装
   startUpdateDownload: () => ipcRenderer.invoke('update-start-download'),
   cancelUpdateDownload: () => ipcRenderer.invoke('update-cancel-download'),

@@ -7,7 +7,7 @@ let mainWindow;
 let tray = null;
 let isQuitting = false;
 let updateAvailable = false;
-let cachedUpdateEvent = null; // 缓冲最近一次更新事件，供渲染端错过后补拉
+let pendingUpdateEvents = []; // 缓冲更新事件队列，供渲染端就绪后补拉（旧版只留最后一个，会丢事件）
 let pendingInstall = null;    // { version, notes }：已下载但尚未安装（持久化到 userData）
 let updaterHasDownload = false; // autoUpdater 本进程内是否已有可安装的下载包
 let installAfterDownload = false; // 用户点了「立即重启」但需先重新下载（命中缓存）再安装
@@ -106,7 +106,8 @@ function sendTrayCommand(type) {
 
 /* 把更新事件发给渲染端；若渲染端尚未就绪，则先缓存，待其 pull 时补发 */
 function pushUpdateEvent(type, payload) {
-  cachedUpdateEvent = { type, payload };
+  pendingUpdateEvents.push({ type, payload });
+  if (pendingUpdateEvents.length > 10) pendingUpdateEvents.shift();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(type, payload);
   }
@@ -132,9 +133,13 @@ autoUpdater.autoDownload = false; // 不自动下载，先问用户
 // 我们改用 api.github.com 自己检查/下载/安装（见下方 GH_API_* 实现）。
 autoUpdater.autoInstallOnAppQuit = false;
 
-/* ========== 自托管更新通道（走 api.github.com，绕开常不通的 github.com） ========== */
+/* ========== 自托管更新通道 ========== */
+/* api.github.com 未登录配额只有 60 次/小时，且是按出口 IP 计的——同一条宽带下其他软件
+   一用就会把配额吃光，检查更新直接 403。所以这里做多通道 + 兜底，任何一条通就能更新。 */
 const GH_API_LATEST = 'https://api.github.com/repos/April4099/foucenow/releases/latest';
 const GH_API_ASSET = (id) => `https://api.github.com/repos/April4099/foucenow/releases/assets/${id}`;
+const GH_WEB_LATEST = 'https://github.com/April4099/foucenow/releases/latest';
+const UPDATE_MIRRORS = ['https://gh-proxy.com/', 'https://ghfast.top/', 'https://gh-proxy.net/'];
 const UPDATE_TIMEOUT_MS = 20000;
 let latestRelease = null;   // { version, notes, assetId, assetName, assetSize }
 let updateDir = null;
@@ -142,6 +147,18 @@ let updateDir = null;
 function updateCacheDir() {
   if (!updateDir) updateDir = path.join(app.getPath('userData'), 'update-cache');
   return updateDir;
+}
+
+/* 最近一次成功拿到的版本信息：接口全挂时至少还能知道「有新版」 */
+const RELEASE_CACHE_FILE = () => path.join(app.getPath('userData'), '.release-cache.json');
+function saveReleaseCache(rel) {
+  try { fs.writeFileSync(RELEASE_CACHE_FILE(), JSON.stringify(Object.assign({ ts: Date.now() }, rel))); } catch (e) { /* ignore */ }
+}
+function readReleaseCache() {
+  try {
+    const d = JSON.parse(fs.readFileSync(RELEASE_CACHE_FILE(), 'utf8'));
+    return d && d.version ? d : null;
+  } catch (e) { return null; }
 }
 
 function parseVersion(v) {
@@ -169,18 +186,67 @@ async function apiFetchJson(url) {
   }
 }
 
-async function fetchLatestRelease() {
-  const j = await apiFetchJson(GH_API_LATEST);
-  const version = String(j.tag_name || '').replace(/^v/, '');
-  const assets = (j.assets || []).map(a => ({ id: a.id, name: a.name, size: a.size }));
+function parseReleaseJson(j) {
+  const version = String((j && j.tag_name) || '').replace(/^v/, '');
+  if (!version) return null;
+  const assets = ((j && j.assets) || []).map(a => ({ id: a.id, name: a.name, size: a.size }));
   const exe = assets.find(a => /\.exe$/i.test(a.name) && !/blockmap/i.test(a.name)) || null;
   return {
     version,
-    notes: formatNotes({ releaseNotes: j.body || '' }),
+    notes: formatNotes({ releaseNotes: (j && j.body) || '' }),
     assetId: exe ? exe.id : null,
     assetName: exe ? exe.name : null,
     assetSize: exe ? exe.size : 0
   };
+}
+
+/* 兜底：GitHub 网页的 /releases/latest 会 302 到具体 tag，不消耗 API 配额 */
+async function fetchLatestTagViaRedirect() {
+  const urls = [GH_WEB_LATEST].concat(UPDATE_MIRRORS.map(m => m + GH_WEB_LATEST));
+  for (const u of urls) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const resp = await fetch(u, {
+        redirect: 'manual', signal: ctrl.signal,
+        headers: { 'User-Agent': 'FocusNow-Updater' }
+      });
+      const loc = resp.headers.get('location') || resp.url || '';
+      const m = String(loc).match(/\/releases\/tag\/v?(\d+\.\d+\.\d+)/);
+      if (m) { clearTimeout(t); return m[1]; }
+    } catch (e) { /* 换下一条 */ } finally { clearTimeout(t); }
+  }
+  return null;
+}
+
+async function fetchLatestRelease() {
+  const apiUrls = [GH_API_LATEST].concat(UPDATE_MIRRORS.map(m => m + GH_API_LATEST));
+  let lastErr = null;
+  for (const u of apiUrls) {
+    try {
+      const rel = parseReleaseJson(await apiFetchJson(u));
+      if (rel) { saveReleaseCache(rel); return rel; }
+    } catch (e) {
+      lastErr = e;
+      console.log('[更新] 通道失败', u.split('/')[2], e.message);
+    }
+  }
+  // API 全挂（常见于限流 403）：用网页重定向拿版本号
+  try {
+    const ver = await fetchLatestTagViaRedirect();
+    if (ver) {
+      const rel = {
+        version: ver, notes: '', assetId: null,
+        assetName: 'FocusNow-Setup-' + ver + '.exe', assetSize: 0
+      };
+      saveReleaseCache(rel);
+      return rel;
+    }
+  } catch (e) { lastErr = e; }
+  // 再不行就用上次成功的缓存（只要它比当前版本新，就仍然值得提示）
+  const cached = readReleaseCache();
+  if (cached && compareVersions(cached.version, app.getVersion()) > 0) return cached;
+  throw lastErr || new Error('所有更新通道均失败');
 }
 
 function createWindow() {
@@ -701,15 +767,20 @@ function checkPendingUpdate() {
     } catch (e) { /* 忽略损坏的标记文件 */ }
   }
 
-  // ② 「本次更新内容」只有确认真的装好了才弹（旧逻辑下载完就写，会误报更新完成）
+  // ② 「本次更新内容」只有确认真的装好了才弹
+  //    注意：旧逻辑「读到就删」，结果自动安装那次启动把文件消费掉了，装完重启就再也没得弹。
+  //    现在只有确认已装到该版本才删除，否则保留到真正装完的那次启动。
   const f = path.join(app.getPath('userData'), '.pending-update.json');
   if (!fs.existsSync(f)) return;
   let d;
   try {
     d = JSON.parse(fs.readFileSync(f, 'utf8'));
-    fs.unlinkSync(f); // 读取后即删除，避免重复提示
   } catch (e) { return; }
-  if (!installedVersion && pendingInstall) return; // 还没装，别误报
+  if (!d || !d.version) { try { fs.unlinkSync(f); } catch (e) { /* ignore */ } return; }
+  const installed = installedVersion === d.version
+    || compareVersions(app.getVersion(), d.version) >= 0;
+  if (!installed) return; // 还没装到这一版：留着，别误报「更新完成」
+  try { fs.unlinkSync(f); } catch (e) { /* ignore */ }
   setTimeout(() => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     pushUpdateEvent('update-done', {
@@ -766,9 +837,26 @@ function emitProgress(percent, transferredMB, totalMB, speedKB) {
   }
 }
 
-// 测速：拉取前 256KB，算 KB/s；失败返回 -1
-async function probeSpeed(url, ms) {
+// 兜底通道拿不到文件大小时，用 HEAD 补一个（镜像/直连依次试）
+async function resolveAssetSize(url) {
   const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const resp = await fetch(url, {
+      method: 'HEAD', redirect: 'follow', signal: ctrl.signal,
+      headers: { 'User-Agent': 'FocusNow-Updater' }
+    });
+    const len = Number(resp.headers.get('content-length') || 0);
+    return len > 50 * 1024 * 1024 ? len : 0;
+  } catch (e) {
+    return 0;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// 测速：拉取前 256KB，算 KB/s；失败返回 -1
+async function probeSpeed(url, ms) {  const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   const start = Date.now();
   try {
@@ -828,7 +916,7 @@ async function downloadFromUrl(url, target, total, startAt, ctrl) {
 
 async function startUpdateDownload() {
   if (downloadInProgress) return;
-  if (!latestRelease || !latestRelease.assetId) {
+  if (!latestRelease || !latestRelease.version) {
     try { latestRelease = await fetchLatestRelease(); }
     catch (err) {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update-error', { message: err.message });
@@ -843,11 +931,21 @@ async function startUpdateDownload() {
   downloadInProgress = true;
   downloadCancelled = false;
   const target = downloadedExePath(info.version);
-  const total = info.assetSize || 82 * 1024 * 1024;
   const urls = downloadUrls(info.assetName || ('FocusNow-Setup-' + info.version + '.exe'));
 
   try {
     fs.mkdirSync(updateCacheDir(), { recursive: true });
+
+    // 走兜底通道时拿不到文件大小：先从任一通道的 HEAD 里补出来
+    let known = info.assetSize || 0;
+    if (!known) {
+      for (const u of urls) {
+        known = await resolveAssetSize(u);
+        if (known) { info.assetSize = known; break; }
+      }
+    }
+    // total 只用于进度显示；是否下完以 known 为准
+    const total = known || 82 * 1024 * 1024;
     emitProgress(0, 0, Math.round(total / 1024 / 1024), 0);
 
     // 测速选最快通道（6 秒上限；镜像通常 1-2 秒就能返回）
@@ -860,16 +958,20 @@ async function startUpdateDownload() {
     for (let attempt = 0; attempt < ordered.length * 2 && !downloadCancelled; attempt++) {
       const url = ordered[attempt % ordered.length];
       const startAt = fs.existsSync(target) ? fs.statSync(target).size : 0;
-      if (startAt >= total) { ok = true; break; }
-      // 按剩余量与最低 30KB/s 估算超时，至少 3 分钟
-      const need = Math.max(3 * 60 * 1000, ((total - startAt) / 1024 / 30) * 1000);
+      if (known && startAt >= known) { ok = true; break; }
+      // 按剩余量与最低 30KB/s 估算超时，至少 3 分钟；大小未知时给 20 分钟
+      const need = known
+        ? Math.max(3 * 60 * 1000, ((known - startAt) / 1024 / 30) * 1000)
+        : 20 * 60 * 1000;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), need);
       try {
         const got = await downloadFromUrl(url, target, total, startAt, ctrl);
         clearTimeout(timer);
-        if (got >= total) { ok = true; break; }
-        lastErr = new Error('下载中断于 ' + Math.round(got / total * 100) + '%');
+        // 大小已知：必须下满；未知：流正常结束且体积像样（>50MB）才认
+        const done = known ? got >= known : got > 50 * 1024 * 1024;
+        if (done) { ok = true; break; }
+        lastErr = new Error('下载中断于 ' + (known ? Math.round(got / known * 100) + '%' : Math.round(got / 1024 / 1024) + 'MB'));
       } catch (e) {
         clearTimeout(timer);
         lastErr = e;
@@ -989,10 +1091,13 @@ ipcMain.handle('set-tray-state', (e, s) => {
 });
 
 /* 渲染端启动时补拉可能错过的更新事件 */
-ipcMain.handle('pull-update-event', () => {
-  const ev = cachedUpdateEvent;
-  cachedUpdateEvent = null;
-  return ev;
+// 兼容旧渲染端：一次给一条
+ipcMain.handle('pull-update-event', () => pendingUpdateEvents.shift() || null);
+// 新：一次把队列里错过的事件全部给出去
+ipcMain.handle('pull-update-events', () => {
+  const evs = pendingUpdateEvents.slice();
+  pendingUpdateEvents = [];
+  return evs;
 });
 
 // 窗口控制：最小化 / 最大化 / 关闭挂后台 / 完全退出
