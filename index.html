@@ -563,7 +563,10 @@
                 <input type="date" id="journal-date" class="je-date">
                 <span class="je-status" id="journal-status">自动保存到本机</span>
               </div>
-              <button class="btn-link" id="btn-journal-snapshot" type="button">插入今日数据</button>
+              <div style="display:flex; gap:14px; align-items:center;">
+                <button class="btn-link" id="btn-journal-export" type="button">导出本篇</button>
+                <button class="btn-link" id="btn-journal-snapshot" type="button">插入今日数据</button>
+              </div>
             </div>
             <input type="text" id="journal-title" class="je-title" placeholder="给今天起个标题（可留空）" maxlength="80">
             <div class="je-moods" id="je-moods">
@@ -584,10 +587,23 @@
             </div>
           </div>
 
+          <div class="mood-calendar" id="mood-calendar">
+            <div class="mc-head">
+              <button class="icon-btn" id="mc-prev" type="button" title="上个月">‹</button>
+              <h3 id="mc-title">心情日历</h3>
+              <button class="icon-btn" id="mc-next" type="button" title="下个月">›</button>
+            </div>
+            <div class="mc-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            <div class="mc-grid" id="mc-grid"></div>
+          </div>
+
           <div class="journal-list-wrap">
             <div class="journal-toolbar">
               <h3>往日记录 <span id="journal-count" class="journal-count">0</span></h3>
-              <input type="text" id="journal-search" class="journal-search" placeholder="搜索日记…">
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <input type="text" id="journal-search" class="journal-search" placeholder="搜索日记…">
+                <button class="btn-secondary btn-sm" id="btn-journal-export-all" type="button">导出全部</button>
+              </div>
             </div>
             <div class="journal-list" id="journal-list"></div>
           </div>
@@ -1008,6 +1024,38 @@
       </button>
     </nav>
 
+    <!-- ========== 弹窗：自定义配色 ========== -->
+    <div class="modal-overlay" id="modal-custom-theme">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>自定义配色</h3>
+          <button class="icon-btn modal-close" data-close="modal-custom-theme">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="setting-desc" style="margin:0 0 16px;">选两个颜色就好，按钮文字的深浅会自动配对，保证看得清。</p>
+          <div class="custom-color-row">
+            <label for="custom-primary">主色调</label>
+            <input type="color" id="custom-primary" value="#FF2E7E">
+            <code id="custom-primary-hex">#FF2E7E</code>
+          </div>
+          <div class="custom-color-row">
+            <label for="custom-accent">强调色</label>
+            <input type="color" id="custom-accent" value="#FF8FAB">
+            <code id="custom-accent-hex">#FF8FAB</code>
+          </div>
+          <div class="custom-preview" id="custom-preview"><span>按钮预览</span><i class="cp-dot"></i></div>
+        </div>
+        <div class="modal-actions custom-actions">
+          <button class="btn-secondary" id="btn-custom-theme-reset" type="button">恢复默认</button>
+          <button class="btn-primary" id="btn-custom-theme-apply" type="button">应用配色</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ========== 弹窗：添加待办 ========== -->
     <div class="modal-overlay" id="modal-todo">
       <div class="modal">
@@ -1059,6 +1107,15 @@
               <label for="todo-est">预估时长(分)</label>
               <input type="number" id="todo-est" min="5" max="600" step="5" value="25">
             </div>
+          </div>
+          <div class="form-group">
+            <label for="todo-repeat">重复</label>
+            <select id="todo-repeat">
+              <option value="none">不重复</option>
+              <option value="daily">每天</option>
+              <option value="weekly">每周</option>
+              <option value="monthly">每月</option>
+            </select>
           </div>
           <button type="submit" class="btn-primary btn-full">添加任务</button>
         </form>
@@ -1192,6 +1249,15 @@
               <label for="edit-todo-est">预估时长(分)</label>
               <input type="number" id="edit-todo-est" min="5" max="600" step="5">
             </div>
+          </div>
+          <div class="form-group">
+            <label for="edit-todo-repeat">重复</label>
+            <select id="edit-todo-repeat">
+              <option value="none">不重复</option>
+              <option value="daily">每天</option>
+              <option value="weekly">每周</option>
+              <option value="monthly">每月</option>
+            </select>
           </div>
           <button type="submit" class="btn-primary btn-full">保存修改</button>
           <button type="button" class="btn-danger btn-full" id="btn-delete-todo">删除任务</button>

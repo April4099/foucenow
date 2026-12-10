@@ -396,7 +396,7 @@
     if (view === 'calendar') renderCalendar();
     if (view === 'focus') { renderFocus(); renderFocusTodoSelect(); }
     if (view === 'today') renderToday();
-    if (view === 'journal') { renderJournalList(); renderJournalEditor(journalEditingDate || todayStr()); }
+    if (view === 'journal') { renderJournalList(); renderJournalEditor(journalEditingDate || todayStr()); renderMoodCalendar(); }
     if (view === 'todos') renderTodos();
     if (view === 'settings') { renderThemeSelector(); loadSettingsUI(); }
   }
@@ -562,6 +562,8 @@
     }
 
     const focusBadge = todo.focusedMin > 0 ? `<span class="badge badge-focus">已专注 ${todo.focusedMin}分</span>` : '';
+    const repLabel = REPEAT_LABEL[todo.repeat || 'none'];
+    const repeatBadge = repLabel ? `<span class="badge badge-repeat" title="${repLabel}循环任务">⟳ ${repLabel}</span>` : '';
 
     return `<div class="todo-item${todo.completed ? ' completed' : ''}" data-todo-id="${todo.id}">
       <div class="todo-checkbox${todo.completed ? ' checked' : ''}" data-action="toggle" data-id="${todo.id}"></div>
@@ -570,7 +572,7 @@
         <div class="todo-meta">
           <span class="badge ${pc}">${pl}</span>
           ${catBadge(todo.category)}
-          ${dueBadge}${focusBadge}
+          ${dueBadge}${repeatBadge}${focusBadge}
           ${todo.estimatedMin ? `<span class="badge badge-due">预估${todo.estimatedMin}分</span>` : ''}
         </div>
       </div>
@@ -591,14 +593,26 @@
       <span class="todo-compact-tag pri-${todo.priority || 'medium'}">${priLabel}</span>
       ${todo.category ? `<span class="todo-compact-tag cat-${todo.category}">${escapeHtml(todo.category)}</span>` : ''}
       ${overdue ? '<span class="todo-compact-tag overdue">逾期</span>' : ''}
+      ${REPEAT_LABEL[todo.repeat || 'none'] ? `<span class="todo-compact-tag repeat" title="循环任务">⟳</span>` : ''}
       ${!todo.completed ? `<button class="todo-compact-focus" data-action="focus" data-id="${todo.id}" title="开始专注">▶</button>` : ''}
     </div>`;
+  }
+
+  const REPEAT_LABEL = { daily: '每天', weekly: '每周', monthly: '每月' };
+  function nextRepeatDue(due, repeat) {
+    const base = due && due >= todayStr() ? due : todayStr();
+    const d = parseDate(base);
+    if (repeat === 'daily') d.setDate(d.getDate() + 1);
+    else if (repeat === 'weekly') d.setDate(d.getDate() + 7);
+    else if (repeat === 'monthly') d.setMonth(d.getMonth() + 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
   function addTodo(d) {
     app.data.todos.unshift({
       id: uid(), title: d.title, description: d.desc || '', priority: d.priority || 'medium',
       category: d.category || '其他', due: d.due || '', estimatedMin: d.estimatedMin || 25,
+      repeat: d.repeat || 'none',
       focusedMin: 0, completed: false, createdAt: new Date().toISOString(), completedAt: null
     });
     saveState();
@@ -608,11 +622,25 @@
   function toggleTodo(id) {
     const t = app.data.todos.find(x => x.id === id);
     if (!t) return;
+    const wasCompleted = t.completed;
     t.completed = !t.completed;
     t.completedAt = t.completed ? new Date().toISOString() : null;
     syncLinkedEvents(id, t.completed);
+    // 重复任务：每完成一次就自动生成下一个周期的实例，当前记录保留为历史
+    const rep = t.repeat || 'none';
+    if (!wasCompleted && t.completed && REPEAT_LABEL[rep]) {
+      app.data.todos.unshift({
+        id: uid(), title: t.title, description: t.description || '', priority: t.priority || 'medium',
+        category: t.category || '其他', due: nextRepeatDue(t.due, rep),
+        estimatedMin: t.estimatedMin || 25, repeat: rep,
+        focusedMin: 0, completed: false, createdAt: new Date().toISOString(), completedAt: null
+      });
+    }
     saveState();
-    if (t.completed) { showToast('完成啦！🎉', 'success'); playCompleteSound(); }
+    if (t.completed) {
+      showToast(REPEAT_LABEL[rep] ? `完成啦！${REPEAT_LABEL[rep]}的下一次已排上 ⟳` : '完成啦！🎉', 'success');
+      playCompleteSound();
+    }
     refresh();
   }
 
@@ -2452,7 +2480,8 @@
       addTodo({
         title: $('#todo-title').value.trim(), desc: $('#todo-desc').value.trim(),
         priority: $('#todo-priority').value, category: $('#todo-category').value,
-        due: $('#todo-due').value, estimatedMin: parseInt($('#todo-est').value, 10) || 25
+        due: $('#todo-due').value, estimatedMin: parseInt($('#todo-est').value, 10) || 25,
+        repeat: $('#todo-repeat') ? $('#todo-repeat').value : 'none'
       });
       closeModal('modal-todo');
       refresh();
@@ -2464,7 +2493,8 @@
       updateTodo($('#edit-todo-id').value, {
         title: $('#edit-todo-title').value.trim(), description: $('#edit-todo-desc').value.trim(),
         priority: $('#edit-todo-priority').value, category: $('#edit-todo-category').value,
-        due: $('#edit-todo-due').value, estimatedMin: parseInt($('#edit-todo-est').value, 10) || 25
+        due: $('#edit-todo-due').value, estimatedMin: parseInt($('#edit-todo-est').value, 10) || 25,
+        repeat: $('#edit-todo-repeat') ? $('#edit-todo-repeat').value : 'none'
       });
       closeModal('modal-edit-todo');
       refresh();
@@ -2505,6 +2535,7 @@
           $('#edit-todo-category').value = todo.category;
           $('#edit-todo-due').value = todo.due || '';
           $('#edit-todo-est').value = todo.estimatedMin || 25;
+          if ($('#edit-todo-repeat')) $('#edit-todo-repeat').value = todo.repeat || 'none';
           openModal('modal-edit-todo');
         }
       }
@@ -2752,10 +2783,74 @@
     }
   };
 
+  /* ---- 自定义配色：只覆盖主色/强调色，其余层次自动派生 ---- */
+  const CUSTOM_VARS = ['--primary', '--primary-light', '--primary-dark', '--on-primary',
+    '--on-primary-soft', '--primary-glow', '--primary-pale', '--accent', '--accent-pale'];
+  const DEFAULT_CUSTOM = { primary: '#FF2E7E', accent: '#FF8FAB' };
+
+  function hexToRgb(hex) {
+    const h = String(hex || '').replace('#', '');
+    const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
+    if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+    const n = parseInt(full, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+  function rgbHex(r, g, b) {
+    return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  }
+  function mixHex(hex, target, ratio) {
+    const c = hexToRgb(hex), t = hexToRgb(target);
+    if (!c || !t) return hex;
+    return rgbHex(c.r + (t.r - c.r) * ratio, c.g + (t.g - c.g) * ratio, c.b + (t.b - c.b) * ratio);
+  }
+  function hexRgba(hex, alpha) {
+    const c = hexToRgb(hex);
+    return c ? `rgba(${c.r},${c.g},${c.b},${alpha})` : hex;
+  }
+  function relativeLum(hex) {
+    const c = hexToRgb(hex);
+    if (!c) return 0;
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+  function loadCustomColors() {
+    try {
+      const o = JSON.parse(localStorage.getItem('focusnow_custom_colors') || '{}');
+      return {
+        primary: hexToRgb(o.primary) ? o.primary : DEFAULT_CUSTOM.primary,
+        accent: hexToRgb(o.accent) ? o.accent : DEFAULT_CUSTOM.accent
+      };
+    } catch (e) { return Object.assign({}, DEFAULT_CUSTOM); }
+  }
+  function applyCustomColors(c) {
+    const root = document.documentElement;
+    const p = c.primary, a = c.accent;
+    const darkText = relativeLum(p) > 0.45;
+    root.style.setProperty('--primary', p);
+    root.style.setProperty('--primary-light', mixHex(p, '#ffffff', 0.22));
+    root.style.setProperty('--primary-dark', mixHex(p, '#000000', 0.18));
+    root.style.setProperty('--on-primary', darkText ? '#1A1A1A' : '#FFFFFF');
+    root.style.setProperty('--on-primary-soft', darkText ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.35)');
+    root.style.setProperty('--primary-glow', hexRgba(p, 0.2));
+    root.style.setProperty('--primary-pale', hexRgba(p, 0.13));
+    root.style.setProperty('--accent', a);
+    root.style.setProperty('--accent-pale', hexRgba(a, 0.13));
+  }
+  function clearCustomColors() {
+    CUSTOM_VARS.forEach(v => document.documentElement.style.removeProperty(v));
+  }
+
   function applyTheme(key) {
-    if (!themes[key]) key = 'pinkblack';
-    document.documentElement.setAttribute('data-theme', key);
-    localStorage.setItem('focusnow_theme', key);
+    if (key === 'custom') {
+      document.documentElement.setAttribute('data-theme', 'pinkblack');
+      localStorage.setItem('focusnow_theme', 'custom');
+      applyCustomColors(loadCustomColors());
+    } else {
+      if (!themes[key]) key = 'pinkblack';
+      document.documentElement.setAttribute('data-theme', key);
+      localStorage.setItem('focusnow_theme', key);
+      clearCustomColors();
+    }
     renderThemeSelector();
   }
 
@@ -2767,18 +2862,78 @@
     const bar = $('#theme-bar');
     if (!bar) return;
     const current = getTheme();
+    const cc = loadCustomColors();
     bar.innerHTML = Object.entries(themes).map(([key, t]) =>
       `<button class="theme-card${key === current ? ' active' : ''}" data-theme-key="${key}">
         <div class="theme-swatches">${t.swatches.map(c => `<i style="background:${c}"></i>`).join('')}</div>
         <b>${t.name}</b><small>${t.desc}</small>
       </button>`
-    ).join('');
+    ).join('') + `<button class="theme-card theme-card-custom${current === 'custom' ? ' active' : ''}" data-theme-key="custom">
+        <div class="theme-swatches"><i style="background:${cc.primary}"></i><i style="background:${cc.accent}"></i><i style="background:${mixHex(cc.primary, '#ffffff', 0.25)}"></i><i style="background:${mixHex(cc.accent, '#ffffff', 0.3)}"></i></div>
+        <b>自定义</b><small>自己调主色</small>
+      </button>`;
 
     bar.querySelectorAll('[data-theme-key]').forEach(btn => {
       btn.addEventListener('click', () => {
-        applyTheme(btn.dataset.themeKey);
-        showToast('已切换到「' + themes[btn.dataset.themeKey].name + '」皮肤', 'success');
+        const key = btn.dataset.themeKey;
+        if (key === 'custom') {
+          if (current !== 'custom') applyTheme('custom');
+          openCustomThemeModal();
+          return;
+        }
+        applyTheme(key);
+        showToast('已切换到「' + themes[key].name + '」皮肤', 'success');
       });
+    });
+  }
+
+  function openCustomThemeModal() {
+    const c = loadCustomColors();
+    const p = $('#custom-primary'), a = $('#custom-accent');
+    if (p) p.value = c.primary;
+    if (a) a.value = c.accent;
+    previewCustomColors();
+    openModal('modal-custom-theme');
+  }
+
+  function previewCustomColors() {
+    const p = $('#custom-primary'), a = $('#custom-accent');
+    const pv = (p && p.value) || DEFAULT_CUSTOM.primary;
+    const av = (a && a.value) || DEFAULT_CUSTOM.accent;
+    const box = $('#custom-preview');
+    if (box) {
+      box.style.background = pv;
+      box.style.color = relativeLum(pv) > 0.45 ? '#1A1A1A' : '#FFFFFF';
+      const dot = box.querySelector('.cp-dot');
+      if (dot) dot.style.background = av;
+    }
+    const hp = $('#custom-primary-hex'), ha = $('#custom-accent-hex');
+    if (hp) hp.textContent = pv.toUpperCase();
+    if (ha) ha.textContent = av.toUpperCase();
+  }
+
+  function initCustomThemeUI() {
+    const p = $('#custom-primary'), a = $('#custom-accent');
+    if (p) p.addEventListener('input', previewCustomColors);
+    if (a) a.addEventListener('input', previewCustomColors);
+    const apply = $('#btn-custom-theme-apply');
+    if (apply) apply.addEventListener('click', () => {
+      const colors = {
+        primary: (p && p.value) || DEFAULT_CUSTOM.primary,
+        accent: (a && a.value) || DEFAULT_CUSTOM.accent
+      };
+      localStorage.setItem('focusnow_custom_colors', JSON.stringify(colors));
+      applyTheme('custom');
+      closeModal('modal-custom-theme');
+      showToast('自定义配色已应用 🎨', 'success');
+    });
+    const reset = $('#btn-custom-theme-reset');
+    if (reset) reset.addEventListener('click', () => {
+      localStorage.setItem('focusnow_custom_colors', JSON.stringify(DEFAULT_CUSTOM));
+      if (p) p.value = DEFAULT_CUSTOM.primary;
+      if (a) a.value = DEFAULT_CUSTOM.accent;
+      previewCustomColors();
+      showToast('已恢复默认颜色，点「应用配色」生效', 'info');
     });
   }
 
@@ -4075,6 +4230,7 @@
      ========================================== */
   let journalMood = '';
   let journalEditingDate = null;
+  let moodCalMonth = todayStr().slice(0, 7);
 
   function renderJournalEditor(date) {
     const d = date || todayStr();
@@ -4103,7 +4259,7 @@
       tags: tagsRaw ? tagsRaw.split(/[,，]/).map(s => s.trim()).filter(Boolean) : [],
       updatedAt: new Date().toISOString()
     };
-    saveState(); renderJournalList(); renderJournalEditor(d);
+    saveState(); renderJournalList(); renderJournalEditor(d); renderMoodCalendar();
     showToast('日记已保存 📖', 'success');
   }
 
@@ -4155,7 +4311,64 @@
     }));
   }
 
+  function journalToMarkdown(d) {
+    const j = (app.data.journals || {})[d];
+    if (!j) return '';
+    const head = '# ' + (j.title || formatDateCN(d)) + '\n\n'
+      + '> ' + d + (j.mood ? ' · ' + j.mood : '') + (j.tags && j.tags.length ? '\n> #' + j.tags.join(' #') : '') + '\n\n';
+    return head + (j.content || '') + '\n';
+  }
+
+  function exportJournal(date) {
+    const d = date || journalEditingDate || todayStr();
+    const md = journalToMarkdown(d);
+    if (!md) { showToast('这一天还没有日记', 'warning'); return; }
+    downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), 'FocusNow-日记-' + d + '.md');
+    showToast('日记已导出 📖', 'success');
+  }
+
+  function exportAllJournals() {
+    const dates = Object.keys(app.data.journals || {})
+      .filter(d => (app.data.journals[d] || {}).content || (app.data.journals[d] || {}).title)
+      .sort();
+    if (!dates.length) { showToast('还没有日记可以导出', 'warning'); return; }
+    const md = '# FocusNow 日记集\n\n> 共 ' + dates.length + ' 篇 · 导出于 ' + todayStr() + '\n\n'
+      + dates.map(d => journalToMarkdown(d)).join('\n---\n\n');
+    downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), 'FocusNow-日记集-' + todayStr() + '.md');
+    showToast('已导出 ' + dates.length + ' 篇日记 📚', 'success');
+  }
+
+  function renderMoodCalendar() {
+    const grid = $('#mc-grid');
+    if (!grid) return;
+    const [y, m] = moodCalMonth.split('-').map(Number);
+    const title = $('#mc-title');
+    if (title) title.textContent = y + ' 年 ' + m + ' 月 · 心情日历';
+    const first = new Date(y, m - 1, 1);
+    const days = new Date(y, m, 0).getDate();
+    const lead = (first.getDay() + 6) % 7; // 周一开头
+    let html = '';
+    for (let i = 0; i < lead; i++) html += '<div class="mc-cell mc-empty"></div>';
+    for (let day = 1; day <= days; day++) {
+      const d = y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      const j = (app.data.journals || {})[d];
+      const has = !!(j && (j.content || j.title));
+      const cls = 'mc-cell' + (has ? ' has' : '') + (d === todayStr() ? ' today' : '');
+      html += `<div class="${cls}" data-date="${d}" title="${d}"><span class="mc-day">${day}</span>`
+        + (has && j.mood ? `<span class="mc-mood">${escapeHtml(j.mood)}</span>` : '')
+        + (has && !j.mood ? '<span class="mc-dot"></span>' : '') + '</div>';
+    }
+    grid.innerHTML = html;
+    grid.querySelectorAll('[data-date]').forEach(cell => {
+      cell.addEventListener('click', () => {
+        renderJournalEditor(cell.dataset.date);
+        $('#journal-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
+
   function initJournal() {
+    renderMoodCalendar();
     const dateEl = $('#journal-date');
     if (dateEl) dateEl.addEventListener('change', () => renderJournalEditor(dateEl.value));
     $$('#je-moods button').forEach(b => b.addEventListener('click', () => {
@@ -4169,10 +4382,20 @@
       if (!d || !(app.data.journals || {})[d]) return;
       if (!window.confirm('删除 ' + formatDateCN(d) + ' 的日记？此操作不可撤销。')) return;
       delete app.data.journals[d];
-      saveState(); renderJournalList(); renderJournalEditor(d);
+      saveState(); renderJournalList(); renderJournalEditor(d); renderMoodCalendar();
       showToast('日记已删除', 'warning');
     });
     const search = $('#journal-search'); if (search) search.addEventListener('input', renderJournalList);
+    const exp = $('#btn-journal-export'); if (exp) exp.addEventListener('click', () => exportJournal());
+    const expAll = $('#btn-journal-export-all'); if (expAll) expAll.addEventListener('click', exportAllJournals);
+    const shiftMonth = delta => {
+      const [y, m] = moodCalMonth.split('-').map(Number);
+      const d = new Date(y, m - 1 + delta, 1);
+      moodCalMonth = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      renderMoodCalendar();
+    };
+    const prevM = $('#mc-prev'); if (prevM) prevM.addEventListener('click', () => shiftMonth(-1));
+    const nextM = $('#mc-next'); if (nextM) nextM.addEventListener('click', () => shiftMonth(1));
     const fresh = $('#btn-new-journal'); if (fresh) fresh.addEventListener('click', () => {
       renderJournalEditor(todayStr());
       $('#journal-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -4224,12 +4447,18 @@
       { icon: '💡', title: '生成今日洞察', hint: '数据', run: () => { const b = $('#btn-gen-insight'); if (b) b.click(); } },
       { icon: '📷', title: '导出周报图片', hint: '导出', run: () => exportWeekPNG() },
       { icon: '📄', title: '导出周报 CSV', hint: '导出', run: () => exportWeekCSV() },
+      { icon: '📚', title: '导出全部日记', hint: '导出', run: () => exportAllJournals() },
       { icon: '⬆', title: '检查更新', hint: '系统', run: () => { const b = $('#btn-check-update'); if (b) b.click(); } },
       { icon: '◐', title: '切换下一套皮肤', hint: '外观', run: () => {
         const keys = Object.keys(themes);
         const i = keys.indexOf(getTheme());
         applyTheme(keys[(i + 1) % keys.length]);
         showToast('已切换到「' + themes[keys[(i + 1) % keys.length]].name + '」', 'success');
+      } },
+      { icon: '🎨', title: '自定义配色', hint: '外观', run: () => {
+        switchView('settings');
+        if (getTheme() !== 'custom') applyTheme('custom');
+        openCustomThemeModal();
       } }
     ];
     // 加入待办快捷项
@@ -4593,6 +4822,7 @@
 
     // v3 新系统
     applyTheme(getTheme());
+    initCustomThemeUI();
     initDragSystem();
     initFloatingWidget();
     bindSettingsEvents();
