@@ -2840,6 +2840,36 @@
     CUSTOM_VARS.forEach(v => document.documentElement.style.removeProperty(v));
   }
 
+  /* ---- 明暗模式：与皮肤主色解耦，单独控制底色 ---- */
+  const DARK_THEMES = ['pinkblack', 'midnight', 'ocean', 'aurora'];
+  function getColorMode() {
+    return localStorage.getItem('focusnow_mode') || 'auto';
+  }
+  function effectiveMode() {
+    const m = getColorMode();
+    if (m === 'light' || m === 'dark') return m;
+    const key = getTheme();
+    if (key === 'custom') return 'dark'; // 自定义配色默认深色底
+    return DARK_THEMES.includes(key) ? 'dark' : 'light';
+  }
+  function syncModeUI() {
+    const sel = $('#setting-color-mode');
+    if (sel) sel.value = getColorMode();
+    const eff = effectiveMode();
+    $$('#custom-mode-picks button').forEach(b => b.classList.toggle('active', b.dataset.mode === eff));
+  }
+  function applyColorMode(mode, persist) {
+    const v = (mode === 'light' || mode === 'dark') ? mode : 'auto';
+    if (persist !== false) localStorage.setItem('focusnow_mode', v);
+    document.documentElement.setAttribute('data-mode', effectiveMode());
+    syncModeUI();
+  }
+  function toggleColorMode() {
+    const next = effectiveMode() === 'dark' ? 'light' : 'dark';
+    applyColorMode(next);
+    showToast(next === 'dark' ? '已切到深色模式 🌙' : '已切到浅色模式 ☀', 'success');
+  }
+
   function applyTheme(key) {
     if (key === 'custom') {
       document.documentElement.setAttribute('data-theme', 'pinkblack');
@@ -2851,6 +2881,7 @@
       localStorage.setItem('focusnow_theme', key);
       clearCustomColors();
     }
+    applyColorMode(getColorMode(), false);
     renderThemeSelector();
   }
 
@@ -2916,6 +2947,10 @@
     const p = $('#custom-primary'), a = $('#custom-accent');
     if (p) p.addEventListener('input', previewCustomColors);
     if (a) a.addEventListener('input', previewCustomColors);
+    // 底色切换即时生效，让用户直接看到白天/黑夜的整体差别
+    $$('#custom-mode-picks button').forEach(b => b.addEventListener('click', () => {
+      applyColorMode(b.dataset.mode);
+    }));
     const apply = $('#btn-custom-theme-apply');
     if (apply) apply.addEventListener('click', () => {
       const colors = {
@@ -2968,6 +3003,7 @@
     if (workEl) workEl.value = s.pomodoroWork || 25;
     if (shortEl) shortEl.value = s.pomodoroShortBreak || 5;
     if (longEl) longEl.value = s.pomodoroLongBreak || 15;
+    syncModeUI();
   }
 
   function bindSettingsEvents() {
@@ -3027,6 +3063,13 @@
         try { await window.electronAPI.setShortcuts(shortcutsEl.checked); } catch (e) { /* ignore */ }
       }
       showToast(shortcutsEl.checked ? '全局快捷键已开启 ⌨' : '全局快捷键已关闭', 'success');
+    });
+
+    // 明暗模式：独立于皮肤，单独控制底色
+    const modeEl = $('#setting-color-mode');
+    if (modeEl) modeEl.addEventListener('change', () => {
+      applyColorMode(modeEl.value);
+      showToast('明暗模式已更新 🌗', 'success');
     });
 
     // 离开检测：开关与判定阈值，改动时同步主进程（正在计时才需要重启监控）
@@ -4455,6 +4498,7 @@
         applyTheme(keys[(i + 1) % keys.length]);
         showToast('已切换到「' + themes[keys[(i + 1) % keys.length]].name + '」', 'success');
       } },
+      { icon: '🌗', title: '切换白天 / 黑夜', hint: '外观', run: () => toggleColorMode() },
       { icon: '🎨', title: '自定义配色', hint: '外观', run: () => {
         switchView('settings');
         if (getTheme() !== 'custom') applyTheme('custom');
