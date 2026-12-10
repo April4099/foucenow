@@ -622,6 +622,19 @@
               <span class="sec-chevron">▾</span>
             </div>
             <div class="theme-bar" id="theme-bar"></div>
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-label">🌗 明暗模式</span>
+                  <span class="setting-desc">皮肤只决定主色调，这里单独决定白天还是黑夜</span>
+                </div>
+                <select id="setting-color-mode" class="mode-select">
+                  <option value="auto">跟随皮肤</option>
+                  <option value="light">☀ 浅色</option>
+                  <option value="dark">☾ 深色</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           <!-- 基本设置 -->
@@ -1046,6 +1059,13 @@
             <label for="custom-accent">强调色</label>
             <input type="color" id="custom-accent" value="#FF8FAB">
             <code id="custom-accent-hex">#FF8FAB</code>
+          </div>
+          <div class="custom-color-row">
+            <label>底色模式</label>
+            <div class="mode-switch" id="custom-mode-picks">
+              <button type="button" data-mode="light">☀ 浅色</button>
+              <button type="button" data-mode="dark">☾ 深色</button>
+            </div>
           </div>
           <div class="custom-preview" id="custom-preview"><span>按钮预览</span><i class="cp-dot"></i></div>
         </div>
