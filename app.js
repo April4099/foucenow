@@ -2787,7 +2787,8 @@
   const TAG_KEYS = ['工作', '学习', '生活', '健康', '其他', '设计', '绘制'];
   const CUSTOM_BASE_VARS = ['--primary', '--primary-light', '--primary-dark', '--on-primary',
     '--on-primary-soft', '--primary-glow', '--primary-pale', '--accent', '--accent-pale',
-    '--on-accent', '--primary-rgb', '--accent-rgb'];
+    '--on-accent', '--primary-rgb', '--accent-rgb',
+    '--primary-ink', '--accent-ink', '--text', '--text-secondary', '--text-muted'];
   const TAG_VARS = TAG_KEYS.flatMap(k => ['--tag-bg-' + k, '--tag-fg-' + k]);
   const SEMANTIC_VARS = ['--success', '--success-pale', '--warning', '--warning-pale',
     '--danger', '--danger-pale'];
@@ -2907,6 +2908,60 @@
     });
   }
 
+  /* ---- 可读性守护：不管用户选什么颜色，文字都必须看得清 ---- */
+  function contrastRatio(a, b) {
+    const l1 = relativeLum(a), l2 = relativeLum(b);
+    const hi = Math.max(l1, l2), lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+  // 把 color 往「与 bg 相反的明度方向」推，直到对比度达标
+  function ensureContrast(color, bg, min) {
+    if (!hexToRgb(color) || !hexToRgb(bg)) return color;
+    const toward = relativeLum(bg) > 0.45 ? '#000000' : '#FFFFFF';
+    let c = color;
+    for (let i = 0; i < 40 && contrastRatio(c, bg) < min; i++) c = mixHex(c, toward, 0.06);
+    return c;
+  }
+  // 推算当前自定义配色下各表面的真实颜色（与 style.css 的 color-mix 规则保持一致）
+  function estimateSurfaces(p, dark, scope) {
+    const n = getTint();
+    const faint = Math.min(1, n / 3 / 100);
+    const soft = Math.min(1, n * 0.6 / 100);
+    const surfPct = Math.min(20, Math.round(n * 0.9)) / 100;
+    const base = dark
+      ? { card: '#1D1D28', sidebar: '#0E0E16', soft: '#292938' }
+      : { card: '#FFFFFF', sidebar: '#FAFBFD', soft: '#F4F5F9' };
+    const card0 = mixHex(base.card, p, dark ? soft : faint);
+    const sidebar0 = mixHex(base.sidebar, p, faint);
+    // 均衡/沉浸档会在侧栏、卡片上再叠一层主色渐变
+    const extra = scope === 'controls' ? 0 : surfPct;
+    const sidebar = mixHex(sidebar0, p, extra);
+    const card = scope === 'full' ? mixHex(card0, p, soft) : card0;
+    return {
+      card,
+      sidebar,
+      soft: mixHex(base.soft, p, soft),
+      // 侧栏选中项：底色上再叠一层主色（均衡/沉浸 16%，仅控件档走 primary-pale 13%）
+      active: mixHex(sidebar, p, scope === 'controls' ? 0.13 : 0.16),
+      // 徽章类：primary-pale 叠在卡片上
+      pale: mixHex(card, p, 0.13)
+    };
+  }
+  // 同时对多个底色达标（取最苛刻的那个）
+  function ensureContrastAll(color, bgs, min) {
+    if (!hexToRgb(color)) return color;
+    const list = bgs.filter(b => hexToRgb(b));
+    if (!list.length) return color;
+    const avgLight = list.reduce((s, b) => s + relativeLum(b), 0) / list.length > 0.45;
+    const toward = avgLight ? '#000000' : '#FFFFFF';
+    let c = color;
+    for (let i = 0; i < 40; i++) {
+      if (list.every(b => contrastRatio(c, b) >= min)) break;
+      c = mixHex(c, toward, 0.06);
+    }
+    return c;
+  }
+
   function applyCustomColors(c, scope) {
     const root = document.documentElement;
     const p = c.primary, a = c.accent;
@@ -2926,6 +2981,20 @@
     root.style.setProperty('--on-accent', relativeLum(a) > 0.45 ? '#1A1A1A' : '#FFFFFF');
     if (pr) root.style.setProperty('--primary-rgb', pr.r + ',' + pr.g + ',' + pr.b);
     if (ar) root.style.setProperty('--accent-rgb', ar.r + ',' + ar.g + ',' + ar.b);
+
+    // 主色/强调色当文字用时，必须在「染了主色的底」上仍然看得清
+    const surf = estimateSurfaces(p, dark, sc);
+    root.style.setProperty('--primary-ink', ensureContrastAll(p, [surf.active, surf.pale, surf.card], 4.5));
+    root.style.setProperty('--accent-ink', ensureContrastAll(a, [mixHex(surf.card, a, 0.13), surf.card], 4.5));
+    // 正文三档文字：底色被染浓后也要保住对比度（卡片与侧栏都要达标）
+    const textBase = dark
+      ? { '--text': '#F5F5FA', '--text-secondary': '#C0C0D0', '--text-muted': '#8888A0' }
+      : { '--text': '#2C2C3C', '--text-secondary': '#5B5B70', '--text-muted': '#77758A' };
+    Object.keys(textBase).forEach(k => {
+      const fixed = ensureContrastAll(textBase[k], [surf.card, surf.sidebar, surf.soft], 4.5);
+      if (fixed !== textBase[k]) root.style.setProperty(k, fixed);
+      else root.style.removeProperty(k);
+    });
 
     // 标签与语义色按范围决定是否跟随
     if (sc === 'controls') {
@@ -2999,13 +3068,18 @@
     root.style.setProperty('--tint-faint', Math.round(n / 3) + '%');
     root.style.setProperty('--tint-soft', Math.round(n * 0.6) + '%');
     root.style.setProperty('--tint', n + '%');
-    root.style.setProperty('--tint-strong', Math.min(55, Math.round(n * 1.8)) + '%');
+    // 强色调要封顶：底色染太浓会吃掉文字对比度
+    root.style.setProperty('--tint-strong', Math.min(34, Math.round(n * 1.8)) + '%');
+    // 侧栏/卡片这类「上面有正文」的大面积底，单独给一个更保守的上限
+    root.style.setProperty('--tint-surface', Math.min(20, Math.round(n * 0.9)) + '%');
     const a = $('#setting-tint'), b = $('#custom-tint');
     if (a) { a.max = String(tintMax()); a.value = n; }
     if (b) { b.max = String(tintMax()); b.value = n; }
     const la = $('#tint-value'), lb = $('#custom-tint-value');
     if (la) la.textContent = n + '%';
     if (lb) lb.textContent = n + '%';
+    // 色调变了，可读性守护要跟着重算
+    if (getTheme() === 'custom') applyCustomColors(loadCustomColors());
   }
 
   function applyTheme(key) {
