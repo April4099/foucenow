@@ -1708,7 +1708,11 @@
         const v = vals[i];
         const h = v > 0 ? Math.max(3, Math.round((v / max) * (base - top))) : 0;
         const x = 10 + i * step + 1;
-        bars += `<rect x="${x.toFixed(1)}" y="${base - h}" width="${Math.max(6, step - 3).toFixed(1)}" height="${h}" rx="3" fill="var(--primary)" opacity="${v ? 0.85 : 0.12}"><title>${d} · ${v} 分钟</title></rect>`;
+        // 今天与最高的一天用强调色，其余用主色，趋势一眼能看出重点
+        const isToday = i === days.length - 1;
+        const isPeak = v > 0 && v === max && !isToday;
+        const fill = (isToday || isPeak) ? 'var(--accent)' : 'var(--primary)';
+        bars += `<rect x="${x.toFixed(1)}" y="${base - h}" width="${Math.max(6, step - 3).toFixed(1)}" height="${h}" rx="3" fill="${fill}" opacity="${v ? (isToday || isPeak ? 1 : 0.85) : 0.12}"><title>${d} · ${v} 分钟</title></rect>`;
       });
       chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="118" role="img" aria-label="近 30 天专注趋势"><line x1="10" y1="${base}" x2="590" y2="${base}" stroke="var(--border)" stroke-width="1"/>${bars}<text x="10" y="112" font-size="11" fill="var(--text-secondary)">30 天前</text><text x="590" y="112" text-anchor="end" font-size="11" fill="var(--text-secondary)">今天</text></svg>`;
     }
@@ -3013,6 +3017,20 @@
     document.documentElement.removeAttribute('data-custom-scope');
   }
 
+  /* 内置皮肤也要有可读的强调色墨色：强调色现在会当文字/描边用，
+     直接用 --accent 在浅底上可能看不清，这里按当前明暗模式算一个达标版本。 */
+  function syncAccentInk() {
+    const root = document.documentElement;
+    if (getTheme() === 'custom') return; // 自定义配色在 applyCustomColors 里已算过
+    const raw = (getComputedStyle(root).getPropertyValue('--accent') || '').trim();
+    if (!hexToRgb(raw)) return;
+    const dark = effectiveMode() === 'dark';
+    const card = dark ? '#1D1D28' : '#FFFFFF';
+    const soft = dark ? '#292938' : '#F4F5F9';
+    root.style.setProperty('--accent-ink', ensureContrastAll(raw, [card, soft, mixHex(card, raw, 0.13)], 4.5));
+    root.style.setProperty('--on-accent', relativeLum(raw) > 0.45 ? '#1A1A1A' : '#FFFFFF');
+  }
+
   /* ---- 明暗模式：与皮肤主色解耦，单独控制底色 ---- */
   const DARK_THEMES = ['pinkblack', 'midnight', 'ocean', 'aurora'];
   function getColorMode() {
@@ -3041,6 +3059,7 @@
     document.documentElement.setAttribute('data-mode', effectiveMode());
     // 明暗变化会影响标签/语义色的派生结果，自定义主题需要重新算一遍
     if (getTheme() === 'custom') applyCustomColors(loadCustomColors());
+    else syncAccentInk();
     syncModeUI();
   }
   function toggleColorMode() {
@@ -3080,6 +3099,7 @@
     if (lb) lb.textContent = n + '%';
     // 色调变了，可读性守护要跟着重算
     if (getTheme() === 'custom') applyCustomColors(loadCustomColors());
+    else syncAccentInk();
   }
 
   function applyTheme(key) {
@@ -4138,7 +4158,12 @@
     const t = app.timer;
     const labels = { work: '专注中', shortBreak: '短休息', longBreak: '长休息', custom: '自定义', stopwatch: '秒表' };
     let themeColor = '';
-    try { themeColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim(); } catch (e) { /* ignore */ }
+    let accentColor = '';
+    try {
+      const cs = getComputedStyle(document.documentElement);
+      themeColor = cs.getPropertyValue('--primary').trim();
+      accentColor = cs.getPropertyValue('--accent').trim();
+    } catch (e) { /* ignore */ }
     return {
       remaining: t.remaining,
       total: t.total,
@@ -4148,7 +4173,8 @@
       display: formatSecs(t.remaining),
       phaseText: t.running ? (labels[t.phase] || '进行中') : (t.remaining < t.total ? '已暂停' : '准备开始'),
       label: (labels[t.phase] || '专注').slice(0, 2),
-      themeColor: themeColor || '#FF2E7E'
+      themeColor: themeColor || '#FF2E7E',
+      accentColor: accentColor || '#FF8FAB'
     };
   }
 

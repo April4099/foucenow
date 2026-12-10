@@ -12,15 +12,19 @@
   const RING_COLOR = { work: '#FF2E7E', custom: '#FF2E7E', stopwatch: '#FF2E7E', shortBreak: '#3ECF8E', longBreak: '#4DA3FF' };
   // 主窗口的当前主题色（自定义配色/皮肤都会推过来），专注阶段优先用它
   let themeColor = '';
+  // 主窗口的强调色：休息阶段改用它，和主窗口保持一致
+  let accentColor = '';
 
   function phaseColor(phase) {
     if (themeColor && (phase === 'work' || phase === 'custom' || phase === 'stopwatch')) return themeColor;
+    if (accentColor && (phase === 'shortBreak' || phase === 'longBreak')) return accentColor;
     return RING_COLOR[phase] || themeColor || '#FF2E7E';
   }
 
   function render(s) {
     if (!s) return;
     if (s.themeColor) themeColor = s.themeColor;
+    if (s.accentColor) accentColor = s.accentColor;
     timeEl.textContent = s.display;
     phaseEl.textContent = s.phaseText;
 

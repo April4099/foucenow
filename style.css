@@ -3428,7 +3428,8 @@ html[data-custom-scope="full"] .btn-secondary {
 html[data-custom] .greeting-card,
 html[data-custom] .focus-now-card,
 html[data-custom] .week-narrative {
-  background: color-mix(in srgb, var(--primary) var(--tint-soft), var(--bg-card));
+  background: color-mix(in srgb, var(--accent) var(--tint-soft),
+              color-mix(in srgb, var(--primary) var(--tint-soft), var(--bg-card)));
 }
 html[data-custom] .sidebar-logo h1,
 html[data-custom] .mobile-logo h1 {
@@ -3440,3 +3441,81 @@ html[data-custom] .update-progress-fill {
   background: var(--primary);
 }
 html[data-custom] .update-progress-fill::after { display: none; }
+
+/* ---- 自定义配色：沉浸档的卡片底也带强调色（纯色，不叠渐变） ---- */
+html[data-custom-scope="full"] :is(
+  .card, .daily-insight, .insight-timeline, .journal-editor, .journal-list-wrap,
+  .calendar-card, .timeline, .focus-goal-card, .ach-wall, .settings-section,
+  .cal-day-detail, .cal-month-stats, .growth-card, .fstat-card, .motivation-card,
+  .next-reminder, .notice-card, .section-block, .month-stat-card, .focus-summary,
+  .focus-task-card, .intention-card, .review-card, .recipe-card, .insight30,
+  .daily-checkin, .phase-detail) {
+  background: color-mix(in srgb, var(--accent) calc(var(--tint-soft) * 0.5),
+              color-mix(in srgb, var(--primary) var(--tint-soft), var(--bg-card)));
+}
+
+/* ========== v1.25 强调色：让它成为真正的「第二颜色」 ========== */
+/* 之前 --accent 只出现在 15 处低频位置（低优先级徽章、休息环、日历 3px 小点），
+   日常使用几乎看不到。这里把它放到高频、大面积、语义合理的位置。 */
+
+/* ---- 1. 计时与专注：最常看的区域 ---- */
+html .timer-ring-bg,
+html .fnc-ring-bg,
+html .goal-ring-bg,
+html .sidebar-focus-ring .side-ring-bg {
+  stroke: color-mix(in srgb, var(--accent) 30%, var(--bg-soft));
+}
+.fnc-eyebrow { color: var(--accent-ink, var(--accent)); }
+.ctrl-primary:hover {
+  box-shadow: 0 8px 36px var(--primary-glow),
+              0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.btn-primary:hover {
+  box-shadow: 0 4px 16px var(--primary-glow),
+              0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* ---- 2. 侧栏：常驻可见 ---- */
+.sidebar-item, .sidebar-settings-btn { position: relative; }
+.sidebar-item.active::after,
+.sidebar-settings-btn.active::after {
+  content: ''; position: absolute; left: 0; top: 22%; bottom: 22%;
+  width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
+}
+.logo-icon { color: var(--accent-ink, var(--accent)); }
+
+/* ---- 3. 徽章与数据 ---- */
+.badge-due { background: var(--accent-pale); color: var(--accent-ink, var(--accent)); }
+html[data-custom][data-custom-scope] .mini-stat,
+html .mini-stat {
+  border-top: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.cal-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.heat-4 { background: color-mix(in srgb, var(--accent) 72%, var(--bg-soft)); }
+.timeline-entry::before { background: var(--accent); }
+
+/* ---- 4. 交互反馈：聚焦、悬停、选中 ---- */
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus,
+.setting-input-group input:focus,
+.intention-card input:focus,
+.review-questions input:focus,
+.focus-task-select select:focus,
+.je-content:focus,
+.distraction-add input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.btn-secondary:hover {
+  border-color: var(--accent); color: var(--accent-ink, var(--accent));
+  background: var(--accent-pale);
+}
+.toggle-switch input:checked + .toggle-slider {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.cmd-item.selected { box-shadow: inset 3px 0 0 var(--accent); }
+.cmd-item:hover, .cmd-item.selected { background: var(--accent-pale); }
+.je-moods button.selected { background: var(--accent-pale); border-color: var(--accent); }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); background-clip: padding-box; }
+.toast { border-left: 3px solid var(--accent); }
