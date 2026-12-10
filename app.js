@@ -2870,6 +2870,26 @@
     showToast(next === 'dark' ? '已切到深色模式 🌙' : '已切到浅色模式 ☀', 'success');
   }
 
+  function getTint() {
+    const v = parseInt(localStorage.getItem('focusnow_tint'), 10);
+    return isFinite(v) ? Math.max(0, Math.min(20, v)) : 7;
+  }
+  function applyTint(v) {
+    const n = Math.max(0, Math.min(20, Number(v) || 0));
+    localStorage.setItem('focusnow_tint', String(n));
+    const root = document.documentElement;
+    root.style.setProperty('--tint-faint', Math.round(n / 3) + '%');
+    root.style.setProperty('--tint-soft', Math.round(n * 0.6) + '%');
+    root.style.setProperty('--tint', n + '%');
+    root.style.setProperty('--tint-strong', Math.min(40, Math.round(n * 1.8)) + '%');
+    const a = $('#setting-tint'), b = $('#custom-tint');
+    if (a) a.value = n;
+    if (b) b.value = n;
+    const la = $('#tint-value'), lb = $('#custom-tint-value');
+    if (la) la.textContent = n + '%';
+    if (lb) lb.textContent = n + '%';
+  }
+
   function applyTheme(key) {
     if (key === 'custom') {
       document.documentElement.setAttribute('data-theme', 'pinkblack');
@@ -2951,6 +2971,8 @@
     $$('#custom-mode-picks button').forEach(b => b.addEventListener('click', () => {
       applyColorMode(b.dataset.mode);
     }));
+    const customTint = $('#custom-tint');
+    if (customTint) customTint.addEventListener('input', () => applyTint(customTint.value));
     const apply = $('#btn-custom-theme-apply');
     if (apply) apply.addEventListener('click', () => {
       const colors = {
@@ -3071,6 +3093,8 @@
       applyColorMode(modeEl.value);
       showToast('明暗模式已更新 🌗', 'success');
     });
+    const tintEl = $('#setting-tint');
+    if (tintEl) tintEl.addEventListener('input', () => applyTint(tintEl.value));
 
     // 离开检测：开关与判定阈值，改动时同步主进程（正在计时才需要重启监控）
     const idleEl = $('#setting-idle-detect');
@@ -4866,6 +4890,7 @@
 
     // v3 新系统
     applyTheme(getTheme());
+    applyTint(getTint());
     initCustomThemeUI();
     initDragSystem();
     initFloatingWidget();

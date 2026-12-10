@@ -634,6 +634,16 @@
                   <option value="dark">☾ 深色</option>
                 </select>
               </div>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-label">🎨 背景色调强度</span>
+                  <span class="setting-desc">让主色渗进背景和菜单，调到 0 就是纯黑白</span>
+                </div>
+                <div class="tint-control">
+                  <input type="range" id="setting-tint" min="0" max="20" step="1" value="7">
+                  <code id="tint-value">7%</code>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1065,6 +1075,13 @@
             <div class="mode-switch" id="custom-mode-picks">
               <button type="button" data-mode="light">☀ 浅色</button>
               <button type="button" data-mode="dark">☾ 深色</button>
+            </div>
+          </div>
+          <div class="custom-color-row">
+            <label for="custom-tint">背景色调</label>
+            <div class="tint-control">
+              <input type="range" id="custom-tint" min="0" max="20" step="1" value="7">
+              <code id="custom-tint-value">7%</code>
             </div>
           </div>
           <div class="custom-preview" id="custom-preview"><span>按钮预览</span><i class="cp-dot"></i></div>
